@@ -1,0 +1,105 @@
+"""Application configuration.
+
+All runtime configuration comes from environment variables (or a local
+``.env`` file) and is validated at startup by pydantic. Editorial settings
+(article length, tone, schedule, automation toggles) have environment
+defaults here but can be overridden at runtime through the Telegram
+Settings menu; those overrides live in the ``settings`` database table.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+class Settings(BaseSettings):
+    """Environment-driven application settings."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="ignore"
+    )
+
+    # Telegram
+    telegram_bot_token: str
+    telegram_admin_chat_ids: str = ""
+
+    # Anthropic
+    anthropic_api_key: str | None = None
+    anthropic_model: str = "claude-opus-5"
+    research_max_web_searches: int = 8
+
+    # WordPress
+    wordpress_base_url: str = ""
+    wordpress_username: str = ""
+    wordpress_app_password: str = ""
+
+    # Database
+    database_url: str = "sqlite+aiosqlite:///./data/newsroom.db"
+
+    # Images
+    image_provider: str = "placeholder"
+    stability_api_key: str | None = None
+    media_dir: Path = PROJECT_ROOT / "media"
+
+    # Editorial defaults
+    article_min_words: int = 1500
+    article_max_words: int = 2100
+    writing_style: str = "magazine feature"
+    writing_tone: str = "engaging, authoritative, culturally fluent"
+    timezone: str = "America/New_York"
+
+    # Automation defaults
+    auto_collect_news: bool = True
+    auto_generate_articles: bool = True
+    auto_publish_approved: bool = False
+    auto_social_captions: bool = True
+
+    # API server
+    api_host: str = "0.0.0.0"
+    api_port: int = 8080
+
+    # Paths
+    sources_file: Path = PROJECT_ROOT / "config" / "sources.yaml"
+
+    @field_validator("telegram_bot_token")
+    @classmethod
+    def _token_required(cls, value: str) -> str:
+        if not value or ":" not in value:
+            raise ValueError("TELEGRAM_BOT_TOKEN is missing or malformed")
+        return value
+
+    @property
+    def admin_chat_ids(self) -> list[int]:
+        """Parsed list of authorized Telegram chat IDs."""
+        ids: list[int] = []
+        for part in self.telegram_admin_chat_ids.split(","):
+            part = part.strip()
+            if part:
+                try:
+                    ids.append(int(part))
+                except ValueError:
+                    continue
+        return ids
+
+    @property
+    def wordpress_configured(self) -> bool:
+        return bool(
+            self.wordpress_base_url
+            and self.wordpress_username
+            and self.wordpress_app_password
+        )
+
+    @property
+    def anthropic_configured(self) -> bool:
+        return bool(self.anthropic_api_key)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

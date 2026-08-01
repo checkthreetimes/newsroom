@@ -1,0 +1,98 @@
+# News sources for automatic story collection.
+# Add or remove feeds freely — the collector syncs this file into the
+# database at startup (new feeds are added, removed feeds are disabled).
+#
+# Each category:
+#   slug:      stable identifier used in the bot UI and database
+#   name:      display name (also used as the WordPress category)
+#   keywords:  used by the relevance ranker to score stories
+#   feeds:     RSS/Atom feed URLs
+
+categories:
+  - slug: hip-hop
+    name: Hip-Hop
+    keywords: [rap, hip-hop, hip hop, mixtape, freestyle, producer, MC, album, single, verse]
+    feeds:
+      - https://hiphopdx.com/rss
+      - https://www.hotnewhiphop.com/rss/news.xml
+      - https://allhiphop.com/feed/
+
+  - slug: atlanta-news
+    name: Atlanta News
+    keywords: [atlanta, georgia, fulton, dekalb, ATL, metro atlanta, peachtree]
+    feeds:
+      - https://www.atlantanewsfirst.com/arc/outboundfeeds/rss/
+      - https://www.wabe.org/feed/
+
+  - slug: music
+    name: Music
+    keywords: [music, album, artist, tour, single, record label, billboard, concert]
+    feeds:
+      - https://pitchfork.com/feed/feed-news/rss
+      - https://www.rollingstone.com/music/feed/
+
+  - slug: entertainment
+    name: Entertainment
+    keywords: [entertainment, celebrity, TV, television, streaming, series, award]
+    feeds:
+      - https://variety.com/feed/
+      - https://deadline.com/feed/
+
+  - slug: film
+    name: Film
+    keywords: [film, movie, director, box office, cinema, screenplay, festival, premiere]
+    feeds:
+      - https://www.indiewire.com/feed/
+      - https://filmschoolrejects.com/feed/
+
+  - slug: fashion
+    name: Fashion
+    keywords: [fashion, designer, runway, streetwear, style, collection, brand]
+    feeds:
+      - https://www.thecut.com/rss/index.xml
+      - https://hypebeast.com/feed
+
+  - slug: photography
+    name: Photography
+    keywords: [photography, photographer, photo essay, exhibition, portrait, lens]
+    feeds:
+      - https://petapixel.com/feed/
+
+  - slug: literature
+    name: Literature
+    keywords: [book, author, novel, poetry, publishing, literary, memoir]
+    feeds:
+      - https://lithub.com/feed/
+
+  - slug: art
+    name: Art
+    keywords: [art, artist, gallery, museum, exhibition, mural, curator, installation]
+    feeds:
+      - https://www.artnews.com/feed/
+      - https://hyperallergic.com/feed/
+
+  - slug: black-culture
+    name: Black Culture
+    keywords: [black culture, african american, HBCU, diaspora, black-owned, black history, community]
+    feeds:
+      - https://thegrio.com/feed/
+      - https://www.essence.com/feed/
+
+  - slug: technology
+    name: Technology
+    keywords: [technology, AI, startup, app, software, gadget, artificial intelligence]
+    feeds:
+      - https://techcrunch.com/feed/
+      - https://www.theverge.com/rss/index.xml
+
+  - slug: business
+    name: Business
+    keywords: [business, economy, entrepreneur, funding, small business, market, investment]
+    feeds:
+      - https://www.cnbc.com/id/10001147/device/rss/rss.html
+
+  - slug: creative-writing
+    name: Creative Writing
+    keywords: [writing, fiction, short story, essay, poet, workshop, prose]
+    feeds:
+      - https://www.pw.org/feeds/newsfeed

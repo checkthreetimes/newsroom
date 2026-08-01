@@ -1,0 +1,43 @@
+services:
+  newsroom:
+    build: .
+    container_name: three-times-newsroom
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "${API_PORT:-8080}:8080"
+    volumes:
+      # Persist the database, generated images, and the editable source list.
+      - ./data:/app/data
+      - ./media:/app/media
+      - ./config:/app/config:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  # Optional PostgreSQL backend. Enable with:
+  #   docker compose --profile postgres up -d
+  # then set in .env:
+  #   DATABASE_URL=postgresql+asyncpg://newsroom:newsroom@postgres:5432/newsroom
+  # and add `asyncpg` to requirements.txt.
+  postgres:
+    image: postgres:17-alpine
+    profiles: ["postgres"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: newsroom
+      POSTGRES_PASSWORD: newsroom
+      POSTGRES_DB: newsroom
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U newsroom"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
