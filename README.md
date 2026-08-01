@@ -127,6 +127,7 @@ cd newsroom
 cp .env.example .env
 $EDITOR .env          # fill in the required values (see Configuration)
 
+python scripts/doctor.py      # verify everything before first boot
 docker compose up -d --build
 docker compose logs -f newsroom
 ```
@@ -161,6 +162,45 @@ python -m app.main
 All configuration is environment-driven — see `.env.example` for the full
 annotated list. Only `TELEGRAM_BOT_TOKEN` is strictly required to boot;
 everything else degrades gracefully with a startup warning.
+
+> **Never commit `.env` or paste credentials into chat, issues, or PRs.**
+> `.env` is gitignored. Use a WordPress *Application Password* (revocable,
+> scoped) rather than your account password, and set
+> `TELEGRAM_ADMIN_CHAT_IDS` so only you can operate the bot.
+
+### Verify your setup
+
+`scripts/doctor.py` validates the whole configuration before you depend on
+it — env vars, the live Telegram token, the Anthropic key and model,
+WordPress connectivity *and* per-capability permissions, and every RSS
+feed:
+
+```bash
+python scripts/doctor.py
+# or inside Docker:
+docker compose run --rm newsroom python scripts/doctor.py
+```
+
+```
+Environment
+  [pass] TELEGRAM_BOT_TOKEN 8012…yF3k (46 chars)
+  [pass] TELEGRAM_ADMIN_CHAT_IDS — 1 admin(s) authorized
+WordPress
+  [pass] Authenticated as 'editor'
+  [pass] Permission: publish posts
+  [pass] Permission: upload media (featured images)
+News feeds
+  [pass] hip-hop            25 entries  https://hiphopdx.com/rss
+  [warn] fashion            HTTP 404    https://example.com/feed
+  21/23 feeds working
+```
+
+**Secrets are masked** (`8012…yF3k`), so the output is safe to paste when
+asking for help. Exit code is `0` when there are no failures and `1`
+otherwise, so it works as a CI or pre-start gate.
+
+Broken feeds are warnings, not failures — the collector skips them at
+runtime. Replace them in `config/sources.yaml` and run `/collect`.
 
 ### Telegram
 
@@ -460,9 +500,15 @@ by a security plugin, the Application Password was revoked, or
 root (`https://example.com`), not `/wp-json`.
 
 **No stories to generate from**
-Run `/collect`. If it returns 0, feeds may be unreachable, or all recent
-stories are already used (`top_unused` looks back 72 hours). Check
-`sources.last_error` in the database.
+Run `python scripts/doctor.py` to see which feeds are reachable, then
+`/collect`. If collection returns 0, either the feeds are unreachable or
+all recent stories are already used (`top_unused` looks back 72 hours).
+Per-feed errors are also stored in `sources.last_error`.
+
+**A feed returns 403 or 404**
+Some outlets change or gate their RSS paths. Replace the URL in
+`config/sources.yaml` (a category can have any number of feeds, or none)
+and re-run the doctor. Broken feeds never block the others.
 
 **Article generation takes minutes**
 Expected — research runs multiple web searches and the writer produces
