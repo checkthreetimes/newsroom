@@ -11,8 +11,11 @@ from app.bot.auth import restricted
 HEADER = (
     "📂 Categories\n\n"
     "Green categories are collected and eligible for automatic article "
-    "generation. Tap to toggle. Add or remove feeds in "
-    "config/sources.yaml, then restart (or run /collect)."
+    "generation. Tap to toggle.\n\n"
+    "To manage the feeds inside a category:\n"
+    "  /sources — list every feed and its status\n"
+    "  /addfeed <category> <url> — add one\n"
+    "  /removefeed <url> — disable one"
 )
 
 

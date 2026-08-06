@@ -19,6 +19,7 @@ from app.bot.handlers import (
     research,
     schedule,
     settings,
+    sources,
     write,
 )
 
@@ -32,6 +33,9 @@ def register_handlers(application: Application) -> None:
     application.add_handler(CommandHandler("collect", generate.cmd_collect))
     application.add_handler(CommandHandler("stats", analytics.cmd_stats))
     application.add_handler(CommandHandler("cancel", inputs.cmd_cancel))
+    application.add_handler(CommandHandler("sources", sources.cmd_sources))
+    application.add_handler(CommandHandler("addfeed", sources.cmd_addfeed))
+    application.add_handler(CommandHandler("removefeed", sources.cmd_removefeed))
 
     # Callback queries, by namespace
     application.add_handler(CallbackQueryHandler(menu.on_menu, pattern=r"^menu:"))

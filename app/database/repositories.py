@@ -86,25 +86,43 @@ class CategoryRepository(BaseRepository):
 
 
 class SourceRepository(BaseRepository):
-    async def upsert(self, category_id: int, url: str) -> Source:
+    async def upsert(
+        self, category_id: int, url: str, from_config: bool = True
+    ) -> Source:
         async with self._sf() as session:
             src = (
                 await session.execute(select(Source).where(Source.url == url))
             ).scalar_one_or_none()
             if src is None:
-                src = Source(category_id=category_id, url=url, enabled=True)
+                src = Source(
+                    category_id=category_id,
+                    url=url,
+                    enabled=True,
+                    from_config=from_config,
+                )
                 session.add(src)
             else:
                 src.category_id = category_id
                 src.enabled = True
+                # A feed that reappears in the config file becomes
+                # config-managed again; a runtime feed stays runtime-owned.
+                if from_config:
+                    src.from_config = True
             await session.commit()
             await session.refresh(src)
             return src
 
     async def disable_missing(self, keep_urls: set[str]) -> None:
+        """Disable config-managed feeds no longer present in sources.yaml.
+
+        Feeds added at runtime from Telegram (``from_config=False``) are
+        deliberately excluded — otherwise every restart would wipe them.
+        """
         async with self._sf() as session:
             await session.execute(
-                update(Source).where(Source.url.not_in(keep_urls)).values(enabled=False)
+                update(Source)
+                .where(Source.url.not_in(keep_urls), Source.from_config.is_(True))
+                .values(enabled=False)
             )
             await session.commit()
 
@@ -115,6 +133,29 @@ class SourceRepository(BaseRepository):
                 .scalars()
                 .all()
             )
+
+    async def list_all(self) -> Sequence[Source]:
+        async with self._sf() as session:
+            return (
+                (await session.execute(select(Source).order_by(Source.category_id, Source.url)))
+                .scalars()
+                .all()
+            )
+
+    async def get_by_url(self, url: str) -> Source | None:
+        async with self._sf() as session:
+            return (
+                await session.execute(select(Source).where(Source.url == url))
+            ).scalar_one_or_none()
+
+    async def set_enabled_by_url(self, url: str, enabled: bool) -> bool:
+        """Enable/disable one feed by URL. Returns False if it is unknown."""
+        async with self._sf() as session:
+            result = await session.execute(
+                update(Source).where(Source.url == url).values(enabled=enabled)
+            )
+            await session.commit()
+            return bool(result.rowcount)
 
     async def mark_fetched(self, source_id: int, error: str | None = None) -> None:
         async with self._sf() as session:

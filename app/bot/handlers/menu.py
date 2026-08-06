@@ -24,6 +24,7 @@ WELCOME = (
     "  /research <topic> — research anything\n"
     "  /write <brief> — custom piece (story, poetry, review, op-ed…)\n"
     "  /collect — fetch the news feeds now\n"
+    "  /sources — list feeds  ·  /addfeed  ·  /removefeed\n"
     "  /stats — analytics\n"
     "  /cancel — cancel a pending input"
 )
@@ -40,7 +41,16 @@ HELP = (
     "metadata, and the featured image; social captions are generated "
     "automatically.\n"
     "4. 📅 Schedule sets the three daily auto-generation slots and "
-    "automation toggles."
+    "automation toggles.\n\n"
+    "Where do drafts live?\n"
+    "Drafts stay HERE (📚 Draft Queue) until you send them onward — nothing "
+    "reaches WordPress automatically. Use:\n"
+    "  📤 To WordPress — save it there as a draft to finish in the WP editor\n"
+    "  🚀 Publish — put it live now\n"
+    "  📅 Schedule — publish it at a set time\n\n"
+    "Feeds\n"
+    "/sources lists every feed and whether it's working. Add your own with "
+    "/addfeed <category> <url> — the feed is checked before it's saved."
 )
 
 

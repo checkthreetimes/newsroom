@@ -75,6 +75,10 @@ class Source(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     last_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # True for feeds declared in config/sources.yaml, False for feeds added
+    # at runtime from Telegram. Only config-managed feeds are reconciled
+    # against the file on startup, so operator-added feeds survive deploys.
+    from_config: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
 
     category: Mapped[Category] = relationship(back_populates="sources")
 

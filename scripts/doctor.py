@@ -34,6 +34,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import httpx  # noqa: E402
 import yaml  # noqa: E402
 
+# Reuse the app's own block detection so the doctor and the running bot
+# diagnose an intercepted request identically.
+from app.services.wordpress import USER_AGENT as WP_USER_AGENT  # noqa: E402
+from app.services.wordpress import _describe_block as describe_block  # noqa: E402
+
 USER_AGENT = "Mozilla/5.0 (compatible; ThreeTimesNewsroom/1.0; +https://threetimesmag.com)"
 
 GREEN, RED, YELLOW, DIM, BOLD, RESET = (
@@ -238,8 +243,17 @@ async def check_wordpress() -> None:
     api = f"{base}/wp-json/wp/v2"
     auth = (user, password)
     try:
-        async with httpx.AsyncClient(auth=auth, timeout=30, follow_redirects=True) as client:
+        async with httpx.AsyncClient(
+            auth=auth, timeout=30, follow_redirects=True,
+            headers={"User-Agent": WP_USER_AGENT},
+        ) as client:
             r = await client.get(f"{api}/posts", params={"per_page": 1})
+
+            blocked = describe_block(r.status_code, r.headers, r.text)
+            if blocked:
+                result(FAIL, "Blocked before reaching WordPress", blocked)
+                return
+
             if r.status_code == 404:
                 result(
                     FAIL,

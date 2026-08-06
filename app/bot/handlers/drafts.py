@@ -182,6 +182,31 @@ async def on_draft_action(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             "Use /cancel to abort."
         )
 
+    elif action == "wpdraft":
+        await query.edit_message_text(
+            f"📤 Sending draft #{article.id} to WordPress (as a draft, not "
+            "published)…"
+        )
+
+        async def wpdraft_job() -> None:
+            post_id = await container.publisher.push_draft(article)
+            base = container.settings.wordpress_base_url.rstrip("/")
+            fresh = await container.article_repo.get(article.id)
+            await tasks.send_long(
+                context.bot,
+                chat_id,
+                f"📤 Saved to WordPress as a draft (post ID {post_id}).\n"
+                f"Edit it there: {base}/wp-admin/post.php?post={post_id}&action=edit\n\n"
+                "It is NOT live — press 🚀 Publish here, or publish from "
+                "WordPress when you're ready.\n\n" + views.draft_card(fresh),
+                reply_markup=keyboards.draft_actions(fresh),
+            )
+
+        tasks.spawn(
+            wpdraft_job(), bot=context.bot, chat_id=chat_id,
+            failure_prefix="Sending to WordPress failed",
+        )
+
     elif action == "publish":
         await query.edit_message_text(f"🚀 Publishing draft #{article.id}…")
 

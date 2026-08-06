@@ -70,13 +70,12 @@ async def on_setting(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 reply_markup=keyboards.back_to_menu(),
             )
             return
-        ok = await container.wordpress.check_connection()
+        ok, detail = await container.wordpress.diagnose()
         if not ok:
-            await container.notifier.wordpress_down("Connection test failed.")
+            await container.notifier.wordpress_down(detail)
         await query.edit_message_text(
-            "🔌 WordPress connection OK." if ok else
-            "❌ WordPress connection failed — check the URL, username, and "
-            "application password.",
+            f"🔌 WordPress connection OK.\n{detail}" if ok
+            else f"❌ WordPress connection failed.\n\n{detail}",
             reply_markup=keyboards.back_to_menu(),
         )
         return

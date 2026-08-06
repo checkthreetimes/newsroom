@@ -373,9 +373,41 @@ Send `/start`:
                           /write opinion piece
                           /write investigative feature
 /collect             fetch all news feeds now
+/sources             list every feed with its status
+/addfeed <cat> <url> add a feed (validated before saving)
+/removefeed <url>    disable a feed
 /stats               analytics summary
 /cancel              cancel a pending input
 ```
+
+### Where drafts live
+
+Generated articles stay **in the bot** (📚 Draft Queue) until you send
+them onward — nothing reaches WordPress automatically. Three ways out:
+
+| Button | Result |
+|---|---|
+| 📤 **To WordPress** | Saves it as a WordPress **draft** to finish in the WP editor. Not live. |
+| 🚀 **Publish** | Pushes and publishes immediately. |
+| 📅 **Schedule** | Publishes at a time you choose. |
+
+✅ Approve only marks a draft ready for review — it does not send anything.
+
+### Managing feeds without a redeploy
+
+`config/sources.yaml` seeds the initial list, but on a container host that
+file is baked into the image. Manage feeds from Telegram instead:
+
+```
+/sources
+/addfeed hip-hop https://example.com/feed/
+/removefeed https://example.com/feed/
+```
+
+`/addfeed` fetches and parses the URL before saving, so a bad link is
+rejected immediately with the reason. Feeds added this way are marked
+runtime-owned and survive restarts — the startup reconciliation against
+`sources.yaml` only touches feeds that came from the file.
 
 ### Editorial workflow
 
@@ -568,10 +600,19 @@ or a managed Postgres — see [Railway](#railway).
 `ANTHROPIC_API_KEY` isn't set. Add it and restart.
 
 **Publishing fails**
-Run ⚙ Settings → 🔌 Test WordPress. Common causes: the REST API is blocked
-by a security plugin, the Application Password was revoked, or
-`WORDPRESS_BASE_URL` includes a trailing path. The URL should be the site
-root (`https://example.com`), not `/wp-json`.
+Run ⚙ Settings → 🔌 Test WordPress — it names the cause. Common ones: the
+Application Password was revoked, the username is an email address rather
+than the login name, or `WORDPRESS_BASE_URL` includes a trailing path (it
+should be the site root, not `/wp-json`).
+
+**`Just a moment...` / Cloudflare bot challenge**
+A CDN or firewall answered instead of WordPress, so the request never
+reached the REST API — your credentials aren't the problem. The bot
+detects this and prints the fix. For Cloudflare, add a rule that **skips**
+Bot Fight Mode and Browser Integrity Check for URI path `/wp-json/*`
+(Security → WAF → Tools, or a Configuration Rule); disabling "Under
+Attack" mode also clears it. Wordfence, Sucuri, and mod_security blocks
+are detected and explained the same way.
 
 **No stories to generate from**
 Run `python scripts/doctor.py` to see which feeds are reachable, then

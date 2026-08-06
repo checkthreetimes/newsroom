@@ -28,6 +28,90 @@ class WordPressError(RuntimeError):
     pass
 
 
+class WordPressBlockedError(WordPressError):
+    """The request never reached WordPress — a WAF/CDN intercepted it."""
+
+
+# A browser-ish UA. Bot-protection layers challenge the default
+# ``python-httpx/x.y`` signature far more aggressively.
+USER_AGENT = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/131.0.0.0 Safari/537.36 ThreeTimesNewsroom/1.0"
+)
+
+# Fingerprints of interception pages, mapped to the fix for each.
+_BLOCK_SIGNATURES: tuple[tuple[str, str, str], ...] = (
+    (
+        "just a moment",
+        "Cloudflare bot challenge",
+        "In Cloudflare: Security → WAF → Tools, or a Configuration Rule, "
+        "add a rule that SKIPS Bot Fight Mode / Browser Integrity Check for "
+        "URI path starting with /wp-json/. Turning off 'Under Attack' mode "
+        "also clears it.",
+    ),
+    (
+        "cf-browser-verification",
+        "Cloudflare browser verification",
+        "Add a Cloudflare WAF skip rule for /wp-json/*.",
+    ),
+    (
+        "attention required",
+        "Cloudflare firewall rule",
+        "A Cloudflare WAF rule is blocking this path. Add an exception for "
+        "/wp-json/* in Security → WAF.",
+    ),
+    (
+        "your access to this site has been limited",
+        "Wordfence block",
+        "In Wordfence → Firewall → Allowlisted services, allow the REST API, "
+        "or allowlist this server's outbound IP.",
+    ),
+    (
+        "sucuri website firewall",
+        "Sucuri firewall block",
+        "Allowlist this server's outbound IP in the Sucuri dashboard.",
+    ),
+    (
+        "not acceptable",
+        "mod_security block",
+        "Ask your host to allowlist /wp-json/ requests in mod_security.",
+    ),
+)
+
+
+def _describe_block(status: int, headers, body: str) -> str | None:
+    """Return an actionable message if this looks like a WAF/CDN block.
+
+    WordPress's own auth failures return JSON; an HTML page on an API
+    endpoint means something in front of WordPress answered instead.
+    """
+    if status not in (403, 406, 429, 503):
+        return None
+    lowered = body[:4000].lower()
+    for needle, name, remedy in _BLOCK_SIGNATURES:
+        if needle in lowered:
+            via = " (via Cloudflare)" if headers.get("cf-ray") else ""
+            return (
+                f"{name}{via} intercepted the request — it never reached "
+                f"WordPress, so your username and application password are "
+                f"not the problem.\n\nFix: {remedy}"
+            )
+    if "<html" in lowered and headers.get("cf-ray"):
+        return (
+            "Cloudflare returned an HTML page instead of the WordPress REST "
+            f"API (HTTP {status}). The request never reached WordPress.\n\n"
+            "Fix: add a Cloudflare WAF skip rule for URI path /wp-json/*."
+        )
+    if "<html" in lowered:
+        return (
+            f"A security layer in front of WordPress returned an HTML page "
+            f"(HTTP {status}) instead of the REST API, so the request never "
+            "reached WordPress. Check your CDN, WAF, or security plugin for "
+            "a rule covering /wp-json/*."
+        )
+    return None
+
+
 class WordPressClient:
     def __init__(self, base_url: str, username: str, app_password: str) -> None:
         self._base = base_url.rstrip("/")
@@ -48,17 +132,43 @@ class WordPressClient:
         headers: dict | None = None,
     ) -> Any:
         url = f"{self.api_root}{path}"
-        async with httpx.AsyncClient(auth=self._auth, timeout=60) as client:
+        request_headers = {"User-Agent": USER_AGENT, **(headers or {})}
+        async with httpx.AsyncClient(
+            auth=self._auth, timeout=60, follow_redirects=True
+        ) as client:
             try:
                 response = await client.request(
-                    method, url, json=json, params=params, content=content, headers=headers
+                    method,
+                    url,
+                    json=json,
+                    params=params,
+                    content=content,
+                    headers=request_headers,
                 )
             except httpx.HTTPError as exc:
                 raise WordPressError(f"WordPress request failed: {exc}") from exc
+
         if response.status_code >= 400:
+            blocked = _describe_block(
+                response.status_code, response.headers, response.text
+            )
+            if blocked:
+                log.warning(
+                    "wp_request_blocked",
+                    path=path,
+                    status=response.status_code,
+                    cf_ray=response.headers.get("cf-ray"),
+                )
+                raise WordPressBlockedError(blocked)
+            # WordPress's own errors are JSON; surface its message, not raw HTML.
+            detail = response.text[:300]
+            try:
+                payload = response.json()
+                detail = payload.get("message", detail)
+            except ValueError:
+                pass
             raise WordPressError(
-                f"WordPress {method} {path} returned {response.status_code}: "
-                f"{response.text[:300]}"
+                f"WordPress {method} {path} returned {response.status_code}: {detail}"
             )
         if response.status_code == 204 or not response.content:
             return None
@@ -70,6 +180,21 @@ class WordPressClient:
             return True
         except WordPressError:
             return False
+
+    async def diagnose(self) -> tuple[bool, str]:
+        """Check the connection and explain any failure.
+
+        Returns ``(ok, message)`` where the message is safe to show an
+        operator — a WAF interception is reported as such, with the fix,
+        rather than as a credentials problem.
+        """
+        try:
+            await self._request("GET", "/posts", params={"per_page": 1})
+        except WordPressBlockedError as exc:
+            return False, str(exc)
+        except WordPressError as exc:
+            return False, str(exc)
+        return True, f"Connected to {self.api_root}"
 
     # ── Posts ──────────────────────────────────────────────────────────────
 
