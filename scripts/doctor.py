@@ -24,7 +24,9 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 # Allow running as `python scripts/doctor.py` from the repo root.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -141,7 +143,27 @@ def check_env() -> None:
     if wp_url and not wp_pass:
         result(FAIL, "WORDPRESS_APP_PASSWORD", "Not set.")
     elif wp_pass:
-        result(PASS, f"WORDPRESS_APP_PASSWORD {fingerprint(wp_pass)}")
+        detail = ""
+        if wp_pass != wp_pass.strip():
+            detail = "Has leading/trailing whitespace — this will fail authentication."
+            result(FAIL, f"WORDPRESS_APP_PASSWORD {fingerprint(wp_pass)}", detail)
+        else:
+            result(PASS, f"WORDPRESS_APP_PASSWORD {fingerprint(wp_pass)}")
+
+    tz = os.getenv("TIMEZONE", "America/New_York")
+    try:
+        ZoneInfo(tz)
+        now = datetime.now(ZoneInfo(tz))
+        result(PASS, f"TIMEZONE {tz}", f"Local time is now {now:%Y-%m-%d %H:%M %Z}")
+    except (ZoneInfoNotFoundError, ValueError):
+        folded = tz.strip().lower()
+        match = next((z for z in available_timezones() if z.lower() == folded), None)
+        hint = (
+            f"Did you mean '{match}'? IANA names are case-sensitive."
+            if match
+            else "Use a name like 'America/New_York' or 'UTC'."
+        )
+        result(FAIL, f"TIMEZONE '{tz}' is not a valid IANA timezone", hint)
 
 
 async def check_telegram() -> None:

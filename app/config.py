@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -76,6 +77,33 @@ class Settings(BaseSettings):
     def _token_required(cls, value: str) -> str:
         if not value or ":" not in value:
             raise ValueError("TELEGRAM_BOT_TOKEN is missing or malformed")
+        return value
+
+    @field_validator("timezone")
+    @classmethod
+    def _known_timezone(cls, value: str) -> str:
+        """Reject an unknown timezone at load time with an actionable error.
+
+        IANA keys are case-sensitive, so ``America/new_york`` is not a
+        valid alias for ``America/New_York``. Left unchecked this surfaces
+        as a bare ZoneInfoNotFoundError from deep inside scheduler setup;
+        catching it here names the offending variable and suggests the
+        correctly-cased match.
+        """
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            hint = ""
+            folded = value.strip().lower()
+            match = next(
+                (z for z in available_timezones() if z.lower() == folded), None
+            )
+            if match:
+                hint = f" Did you mean '{match}'? IANA names are case-sensitive."
+            raise ValueError(
+                f"TIMEZONE '{value}' is not a valid IANA timezone.{hint} "
+                "Use a name like 'America/New_York' or 'UTC'."
+            ) from exc
         return value
 
     @field_validator("database_url")
