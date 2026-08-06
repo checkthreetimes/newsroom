@@ -607,12 +607,25 @@ should be the site root, not `/wp-json`).
 
 **`Just a moment...` / Cloudflare bot challenge**
 A CDN or firewall answered instead of WordPress, so the request never
-reached the REST API — your credentials aren't the problem. The bot
-detects this and prints the fix. For Cloudflare, add a rule that **skips**
-Bot Fight Mode and Browser Integrity Check for URI path `/wp-json/*`
-(Security → WAF → Tools, or a Configuration Rule); disabling "Under
-Attack" mode also clears it. Wordfence, Sucuri, and mod_security blocks
-are detected and explained the same way.
+reached the REST API — your credentials aren't the problem.
+
+The client handles the common case itself: WAF rules are nearly always
+written against the `/wp-json/` **path**, and WordPress serves the same
+API at `/?rest_route=/wp/v2/...`. On a block it retries once via that
+form and sticks with it if it works — so on hosts that bundle a CDN
+(Bluehost, GoDaddy) where you have no WAF controls, publishing keeps
+working with no configuration at all. 🔌 Test WordPress reports when the
+fallback is in use.
+
+If both routes are blocked, the rule isn't path-specific and you'll need
+to change it. For Cloudflare, add a rule that **skips** Bot Fight Mode and
+Browser Integrity Check for `/wp-json/*` (Security → WAF → Tools, or a
+Configuration Rule); disabling "Under Attack" mode also clears it.
+Wordfence, Sucuri, and mod_security blocks are detected and explained the
+same way.
+
+Turning Cloudflare off entirely also works but costs you CDN caching and
+DDoS protection — prefer the targeted fix.
 
 **No stories to generate from**
 Run `python scripts/doctor.py` to see which feeds are reachable, then

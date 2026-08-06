@@ -113,13 +113,68 @@ def _describe_block(status: int, headers, body: str) -> str | None:
 
 
 class WordPressClient:
+    """REST client with an automatic path-style fallback.
+
+    WordPress exposes the same REST API two ways: the pretty permalink
+    ``/wp-json/wp/v2/...`` and the query-string form
+    ``/?rest_route=/wp/v2/...``. WAF and CDN rules are almost always
+    written against the ``/wp-json/`` *path*, so when that form is
+    intercepted the query-string form frequently succeeds. On a block the
+    client retries once via ``rest_route`` and, if that works, sticks with
+    it for the rest of the session.
+
+    This matters on hosts where the CDN is bundled by the provider
+    (Bluehost, GoDaddy, and similar) and the operator has no WAF controls.
+    """
+
     def __init__(self, base_url: str, username: str, app_password: str) -> None:
         self._base = base_url.rstrip("/")
         self._auth = (username, app_password)
+        self._use_rest_route = False
 
     @property
     def api_root(self) -> str:
         return f"{self._base}/wp-json/wp/v2"
+
+    @property
+    def using_fallback_routing(self) -> bool:
+        return self._use_rest_route
+
+    def _build(
+        self, path: str, params: dict | None, rest_route: bool
+    ) -> tuple[str, dict]:
+        """Return the (url, params) pair for the chosen routing style."""
+        if rest_route:
+            return f"{self._base}/", {**(params or {}), "rest_route": f"/wp/v2{path}"}
+        return f"{self.api_root}{path}", dict(params or {})
+
+    async def _send(
+        self,
+        method: str,
+        path: str,
+        *,
+        json: dict | None,
+        params: dict | None,
+        content: bytes | None,
+        headers: dict | None,
+        rest_route: bool,
+    ) -> httpx.Response:
+        url, query = self._build(path, params, rest_route)
+        request_headers = {"User-Agent": USER_AGENT, **(headers or {})}
+        async with httpx.AsyncClient(
+            auth=self._auth, timeout=60, follow_redirects=True
+        ) as client:
+            try:
+                return await client.request(
+                    method,
+                    url,
+                    json=json,
+                    params=query or None,
+                    content=content,
+                    headers=request_headers,
+                )
+            except httpx.HTTPError as exc:
+                raise WordPressError(f"WordPress request failed: {exc}") from exc
 
     async def _request(
         self,
@@ -131,27 +186,41 @@ class WordPressClient:
         content: bytes | None = None,
         headers: dict | None = None,
     ) -> Any:
-        url = f"{self.api_root}{path}"
-        request_headers = {"User-Agent": USER_AGENT, **(headers or {})}
-        async with httpx.AsyncClient(
-            auth=self._auth, timeout=60, follow_redirects=True
-        ) as client:
-            try:
-                response = await client.request(
-                    method,
-                    url,
-                    json=json,
-                    params=params,
-                    content=content,
-                    headers=request_headers,
+        response = await self._send(
+            method, path, json=json, params=params, content=content,
+            headers=headers, rest_route=self._use_rest_route,
+        )
+
+        blocked = (
+            _describe_block(response.status_code, response.headers, response.text)
+            if response.status_code >= 400
+            else None
+        )
+
+        # Blocked on the /wp-json/ path — retry once via ?rest_route=,
+        # which most path-based WAF rules don't match.
+        if blocked and not self._use_rest_route:
+            log.info("wp_retrying_via_rest_route", path=path)
+            retry = await self._send(
+                method, path, json=json, params=params, content=content,
+                headers=headers, rest_route=True,
+            )
+            retry_blocked = (
+                _describe_block(retry.status_code, retry.headers, retry.text)
+                if retry.status_code >= 400
+                else None
+            )
+            if not retry_blocked:
+                self._use_rest_route = True
+                log.info("wp_rest_route_fallback_active")
+                response, blocked = retry, None
+            else:
+                blocked += (
+                    "\n\nThe ?rest_route= fallback was blocked too, so the "
+                    "rule isn't path-specific."
                 )
-            except httpx.HTTPError as exc:
-                raise WordPressError(f"WordPress request failed: {exc}") from exc
 
         if response.status_code >= 400:
-            blocked = _describe_block(
-                response.status_code, response.headers, response.text
-            )
             if blocked:
                 log.warning(
                     "wp_request_blocked",
@@ -194,6 +263,13 @@ class WordPressClient:
             return False, str(exc)
         except WordPressError as exc:
             return False, str(exc)
+        if self._use_rest_route:
+            return True, (
+                f"Connected to {self._base} using the ?rest_route= fallback — "
+                "/wp-json/ is blocked by a CDN or firewall, but the "
+                "query-string form works, so publishing will function "
+                "normally."
+            )
         return True, f"Connected to {self.api_root}"
 
     # ── Posts ──────────────────────────────────────────────────────────────

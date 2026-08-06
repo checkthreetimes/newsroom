@@ -126,3 +126,95 @@ async def test_diagnose_succeeds_when_reachable(monkeypatch):
     ok, detail = await WordPressClient("https://mag.test", "e", "p").diagnose()
     assert ok is True
     assert "mag.test" in detail
+
+
+# ── ?rest_route= fallback ────────────────────────────────────────────────
+# Hosts that bundle a CDN (Bluehost, GoDaddy) often block the /wp-json/
+# path with a rule the operator cannot edit. WordPress serves the same API
+# at /?rest_route=, which path-based rules miss.
+
+
+def _routing_transport(monkeypatch, handler):
+    transport = httpx.MockTransport(handler)
+    original = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx, "AsyncClient", lambda **kw: original(**{**kw, "transport": transport})
+    )
+
+
+async def test_falls_back_to_rest_route_when_wp_json_is_blocked(monkeypatch):
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        if "/wp-json/" in str(request.url):
+            return httpx.Response(403, headers={"cf-ray": "x"}, text=CLOUDFLARE_CHALLENGE)
+        return httpx.Response(200, json=[{"id": 7, "name": "Music"}])
+
+    _routing_transport(monkeypatch, handler)
+    client = WordPressClient("https://mag.test", "editor", "pw")
+
+    ids = await client.resolve_categories(["Music"])
+    assert ids == [7]
+    assert client.using_fallback_routing is True
+    assert any("rest_route" in url for url in seen)
+
+
+async def test_fallback_is_sticky_after_first_success(monkeypatch):
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        if "/wp-json/" in str(request.url):
+            return httpx.Response(403, headers={"cf-ray": "x"}, text=CLOUDFLARE_CHALLENGE)
+        return httpx.Response(200, json={"id": 1})
+
+    _routing_transport(monkeypatch, handler)
+    client = WordPressClient("https://mag.test", "editor", "pw")
+
+    await client.get_post(1)
+    seen.clear()
+    await client.get_post(1)
+    # Second call must not re-probe the blocked path.
+    assert seen and all("/wp-json/" not in url for url in seen)
+
+
+async def test_reports_clearly_when_both_routes_are_blocked(monkeypatch):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(403, headers={"cf-ray": "x"}, text=CLOUDFLARE_CHALLENGE)
+
+    _routing_transport(monkeypatch, handler)
+    client = WordPressClient("https://mag.test", "editor", "pw")
+
+    with pytest.raises(WordPressBlockedError) as exc:
+        await client.get_post(1)
+    assert "fallback was blocked too" in str(exc.value)
+    assert client.using_fallback_routing is False
+
+
+async def test_no_fallback_attempted_for_a_genuine_auth_failure(monkeypatch):
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return httpx.Response(401, json={"code": "x", "message": "Bad credentials."})
+
+    _routing_transport(monkeypatch, handler)
+    client = WordPressClient("https://mag.test", "editor", "pw")
+
+    with pytest.raises(WordPressError):
+        await client.get_post(1)
+    # A real 401 must not trigger a pointless retry.
+    assert len(seen) == 1
+
+
+async def test_diagnose_explains_the_fallback(monkeypatch):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "/wp-json/" in str(request.url):
+            return httpx.Response(403, headers={"cf-ray": "x"}, text=CLOUDFLARE_CHALLENGE)
+        return httpx.Response(200, json=[])
+
+    _routing_transport(monkeypatch, handler)
+    ok, detail = await WordPressClient("https://mag.test", "e", "p").diagnose()
+    assert ok is True
+    assert "rest_route" in detail
