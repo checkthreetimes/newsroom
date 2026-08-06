@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
+from pathlib import Path
 
 import uvicorn
 from telegram.ext import Application, ApplicationBuilder
@@ -28,8 +30,48 @@ from app.services.scheduler import NewsroomScheduler
 log = get_logger(__name__)
 
 
+def warn_if_storage_is_ephemeral(settings: Settings) -> None:
+    """Warn when SQLite would live on a disk the platform wipes.
+
+    Container platforms (Railway, Render, Fly, Heroku) reset the
+    filesystem on every deploy unless a persistent volume is mounted. With
+    SQLite on such a path, every draft, research report, and analytics row
+    disappears on the next redeploy — silently. Detect the common case and
+    say so loudly at startup.
+    """
+    if not settings.database_url.startswith("sqlite"):
+        return
+    on_paas = any(
+        os.getenv(var)
+        for var in ("RAILWAY_ENVIRONMENT", "RENDER", "FLY_APP_NAME", "DYNO")
+    )
+    if not on_paas:
+        return
+
+    db_path = Path(settings.database_url.split("///", 1)[-1]).resolve()
+    mounts = os.getenv("RAILWAY_VOLUME_MOUNT_PATH", "")
+    persistent = any(
+        str(db_path).startswith(str(Path(m).resolve()))
+        for m in mounts.split(",")
+        if m.strip()
+    )
+    if persistent:
+        return
+
+    log.warning(
+        "ephemeral_database_storage",
+        database=str(db_path),
+        hint=(
+            "This platform wipes the filesystem on redeploy, so all drafts "
+            "and analytics will be lost. Mount a persistent volume covering "
+            "this path, or switch DATABASE_URL to PostgreSQL."
+        ),
+    )
+
+
 async def bootstrap(settings: Settings) -> Container:
     """Create the container, initialize the DB, and sync news sources."""
+    warn_if_storage_is_ephemeral(settings)
     container = build_container(settings)
     await init_db(container.engine)
     try:
@@ -78,7 +120,7 @@ async def run() -> None:
     api_config = uvicorn.Config(
         api,
         host=settings.api_host,
-        port=settings.api_port,
+        port=settings.bind_port,
         log_level="warning",
         access_log=False,
     )
@@ -90,7 +132,7 @@ async def run() -> None:
     await scheduler.start()
     log.info(
         "newsroom_started",
-        api=f"http://{settings.api_host}:{settings.api_port}",
+        api=f"http://{settings.api_host}:{settings.bind_port}",
         model=settings.anthropic_model,
     )
 

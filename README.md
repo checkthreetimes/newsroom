@@ -138,6 +138,65 @@ Data persists in `./data` (SQLite) and `./media` (generated images);
 `./config/sources.yaml` is mounted read-only so you can edit feeds without
 rebuilding.
 
+### Railway
+
+Railway builds the `Dockerfile` automatically and reads `railway.json`
+for the start command, health check, and restart policy.
+
+**1. Deploy the repo.** *New Project → Deploy from GitHub repo* → pick this
+repo and the branch.
+
+**2. Add a database.** Railway's filesystem is wiped on every redeploy, so
+SQLite on the default path would lose every draft. Two options:
+
+- *Recommended* — **+ New → Database → PostgreSQL**, then in the newsroom
+  service's **Variables** tab add a reference variable
+  `DATABASE_URL = ${{Postgres.DATABASE_URL}}`. The app rewrites Railway's
+  `postgresql://` URL to the async driver automatically; nothing else to
+  change.
+- *Or* attach a **Volume** mounted at `/app/data` and leave
+  `DATABASE_URL` at its SQLite default.
+
+If neither is done, the app logs a loud `ephemeral_database_storage`
+warning at startup rather than silently losing data.
+
+**3. Set variables.** In the service's **Variables** tab (never in the
+repo):
+
+```
+TELEGRAM_BOT_TOKEN        8012345678:AAF...
+TELEGRAM_ADMIN_CHAT_IDS   123456789
+ANTHROPIC_API_KEY         sk-ant-...
+WORDPRESS_BASE_URL        https://threetimesmag.com
+WORDPRESS_USERNAME        editor
+WORDPRESS_APP_PASSWORD    abcd efgh ijkl mnop qrst uvwx
+TIMEZONE                  America/New_York
+```
+
+Railway encrypts these and injects them at runtime. **Do not** commit a
+`.env` — it is gitignored for this reason.
+
+**4. Verify.** Railway's shell:
+
+```bash
+python scripts/doctor.py
+```
+
+**Keep replicas at 1.** Telegram allows only one long-polling connection
+per bot token; a second replica causes both to fail with
+`Conflict: terminated by other getUpdates request`. `railway.json` pins
+`numReplicas: 1` — don't raise it.
+
+`PORT` is assigned by Railway and takes precedence over `API_PORT`
+automatically. Attaching a public domain is optional — the bot works
+without one, since it polls outward rather than receiving webhooks. Only
+expose the domain if you want the HTTP API reachable, and note it has no
+authentication.
+
+Other container hosts (Render, Fly.io, Heroku) work the same way: same
+`Dockerfile`, same `$PORT` handling, same need for a persistent volume or
+managed Postgres.
+
 ### Local Python
 
 Requires **Python 3.13** (3.11+ works).
@@ -263,14 +322,19 @@ STABILITY_API_KEY=
 DATABASE_URL=sqlite+aiosqlite:///./data/newsroom.db
 ```
 
-To move to PostgreSQL: add `asyncpg` to `requirements.txt`, start the
-bundled service with `docker compose --profile postgres up -d`, and set:
+To move to PostgreSQL (`asyncpg` is already installed), start the bundled
+service with `docker compose --profile postgres up -d` and set:
 
 ```env
 DATABASE_URL=postgresql+asyncpg://newsroom:newsroom@postgres:5432/newsroom
 ```
 
 No code changes — the models and repositories are backend-agnostic.
+
+Managed Postgres add-ons (Railway, Render, Heroku) inject `DATABASE_URL`
+as `postgres://…` or `postgresql://…`, which the async engine rejects.
+The app rewrites those to `postgresql+asyncpg://` at load time, so a
+linked database works with no manual edit.
 
 ---
 
@@ -489,6 +553,16 @@ WordPress client) — no network or API keys required.
 Check `docker compose logs -f newsroom`. Verify `TELEGRAM_BOT_TOKEN`. If
 you get "⛔ This bot is private", add your chat ID to
 `TELEGRAM_ADMIN_CHAT_IDS`.
+
+**`Conflict: terminated by other getUpdates request`**
+Two processes are polling with the same token. Scale to one replica, stop
+any local instance still running, and don't share a token between staging
+and production — use a second bot from @BotFather instead.
+
+**Drafts disappeared after a deploy**
+The database was on an ephemeral filesystem. Check the logs for
+`ephemeral_database_storage` at startup, then attach a persistent volume
+or a managed Postgres — see [Railway](#railway).
 
 **"AI features are disabled"**
 `ANTHROPIC_API_KEY` isn't set. Add it and restart.

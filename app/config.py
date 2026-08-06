@@ -60,9 +60,13 @@ class Settings(BaseSettings):
     auto_publish_approved: bool = False
     auto_social_captions: bool = True
 
-    # API server
+    # API server.
+    # ``PORT`` is injected by most PaaS hosts (Railway, Render, Heroku,
+    # Fly) and takes precedence over API_PORT so the app binds to whatever
+    # the platform assigned. Locally, API_PORT (default 8080) applies.
     api_host: str = "0.0.0.0"
     api_port: int = 8080
+    port: int | None = None
 
     # Paths
     sources_file: Path = PROJECT_ROOT / "config" / "sources.yaml"
@@ -73,6 +77,30 @@ class Settings(BaseSettings):
         if not value or ":" not in value:
             raise ValueError("TELEGRAM_BOT_TOKEN is missing or malformed")
         return value
+
+    @field_validator("database_url")
+    @classmethod
+    def _async_driver(cls, value: str) -> str:
+        """Normalize a sync database URL to its async driver.
+
+        Managed Postgres add-ons (Railway, Render, Heroku) inject
+        ``DATABASE_URL`` as ``postgres://`` or ``postgresql://``, which the
+        async engine rejects. Rewrite those to ``postgresql+asyncpg://``,
+        and bare ``sqlite://`` to ``sqlite+aiosqlite://``, so linking a
+        managed database needs no manual edit.
+        """
+        if value.startswith("postgres://"):
+            return value.replace("postgres://", "postgresql+asyncpg://", 1)
+        if value.startswith("postgresql://"):
+            return value.replace("postgresql://", "postgresql+asyncpg://", 1)
+        if value.startswith("sqlite://") and "+aiosqlite" not in value:
+            return value.replace("sqlite://", "sqlite+aiosqlite://", 1)
+        return value
+
+    @property
+    def bind_port(self) -> int:
+        """The port to bind the HTTP API to (platform-assigned wins)."""
+        return self.port or self.api_port
 
     @property
     def admin_chat_ids(self) -> list[int]:
