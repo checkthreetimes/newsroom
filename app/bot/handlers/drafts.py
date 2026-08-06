@@ -8,6 +8,8 @@ from telegram.ext import ContextTypes
 from app.bot import keyboards, tasks, views
 from app.bot.auth import restricted
 from app.database.models import ArticleStatus
+from app.services import exporter
+from app.utils.text import truncate
 
 PAGE_SIZE = 8
 ACTIVE_STATUSES = [
@@ -180,6 +182,27 @@ async def on_draft_action(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             f"📅 When should draft #{article.id} publish?\n"
             "Send a UTC time as YYYY-MM-DD HH:MM (e.g. 2026-08-01 14:30).\n"
             "Use /cancel to abort."
+        )
+
+    elif action == "export":
+        # Manual publishing path — works when the REST API is unreachable
+        # (CDN/WAF block, WordPress down, or no WordPress configured).
+        html = exporter.article_html_document(article)
+        await context.bot.send_document(
+            chat_id,
+            document=html.encode("utf-8"),
+            filename=f"{article.slug or 'article'}.html",
+            caption=(
+                f"📄 Draft #{article.id} — “{truncate(article.title, 60)}”\n\n"
+                "Open it, select all, copy, and paste into the WordPress "
+                "editor. Formatting, headings, and the pull-quote carry over."
+            ),
+        )
+        await tasks.send_long(
+            context.bot,
+            chat_id,
+            exporter.publishing_checklist(article),
+            reply_markup=keyboards.draft_actions(article),
         )
 
     elif action == "wpdraft":

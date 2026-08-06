@@ -108,6 +108,7 @@ def draft_actions(article: Article) -> InlineKeyboardMarkup:
         ],
         [
             InlineKeyboardButton("📤 To WordPress", callback_data=f"d:{a}:wpdraft"),
+            InlineKeyboardButton("📄 Export", callback_data=f"d:{a}:export"),
         ],
         [
             InlineKeyboardButton("📅 Schedule", callback_data=f"d:{a}:schedule"),
