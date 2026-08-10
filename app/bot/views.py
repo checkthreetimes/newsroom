@@ -67,6 +67,12 @@ def analytics_text(summary: dict) -> str:
         f"Average word count: {summary['average_word_count']}",
         f"Research reports: {summary['research_reports']}",
     ]
+    automation = summary.get("automation")
+    if automation is not None:
+        state = "🟢 ON" if automation else "🔴 OFF (paused)"
+        lines.append(f"Scheduled generation: {state}")
+        if automation:
+            lines.append("  (~3 AI articles/day — /pause to stop)")
     if summary["top_categories"]:
         lines += ["", "Top categories:"]
         lines += [

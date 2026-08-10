@@ -55,9 +55,15 @@ class Settings(BaseSettings):
     writing_tone: str = "engaging, authoritative, culturally fluent"
     timezone: str = "America/New_York"
 
-    # Automation defaults
+    # Automation defaults.
+    # Article generation is OFF by default: each run spends real API credit
+    # on research and a full-length write, which should be an explicit
+    # opt-in once the pipeline is verified end to end. Enable it from
+    # Telegram (📅 Schedule → Auto-generate) or set
+    # AUTO_GENERATE_ARTICLES=true. Collection is free (RSS only) and stays
+    # on so there is always a story queue to generate from.
     auto_collect_news: bool = True
-    auto_generate_articles: bool = True
+    auto_generate_articles: bool = False
     auto_publish_approved: bool = False
     auto_social_captions: bool = True
 

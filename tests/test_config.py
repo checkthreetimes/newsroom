@@ -78,3 +78,16 @@ def test_feature_flags_reflect_credentials():
 def test_wordpress_requires_all_three_fields():
     partial = make(wordpress_base_url="https://mag.test", wordpress_username="editor")
     assert not partial.wordpress_configured
+
+
+def test_scheduled_generation_is_off_by_default():
+    """Automated generation spends API credit, so it must be opt-in."""
+    assert make().auto_generate_articles is False
+    # Collection is free (RSS only) and stays on to keep a story queue.
+    assert make().auto_collect_news is True
+    # Auto-publishing must never be on without an explicit choice.
+    assert make().auto_publish_approved is False
+
+
+def test_generation_can_be_enabled_by_env():
+    assert make(auto_generate_articles=True).auto_generate_articles is True

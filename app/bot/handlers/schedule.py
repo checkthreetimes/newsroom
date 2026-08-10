@@ -41,6 +41,48 @@ async def show_schedule_menu(query, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 @restricted
+async def cmd_pause(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Stop all automation immediately — the spend kill switch.
+
+    Takes effect on the next scheduled tick without a redeploy, since the
+    jobs read these flags from the database each run.
+    """
+    container = context.bot_data["container"]
+    for key in (
+        "automation.generate_articles",
+        "automation.collect_news",
+        "automation.publish_approved",
+    ):
+        await container.settings_repo.set(key, "false")
+    await update.effective_message.reply_text(
+        "⏸ All automation paused.\n\n"
+        "No scheduled article generation, news collection, or auto-"
+        "publishing will run. Nothing is deleted, and everything on demand "
+        "(📰 Generate, /research, /write, /collect) still works.\n\n"
+        "Resume with /resume, or turn items back on individually in "
+        "📅 Schedule.",
+        reply_markup=keyboards.main_menu(),
+    )
+
+
+@restricted
+async def cmd_resume(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Re-enable scheduled collection and generation (not auto-publish)."""
+    container = context.bot_data["container"]
+    await container.settings_repo.set("automation.collect_news", "true")
+    await container.settings_repo.set("automation.generate_articles", "true")
+    slots, automation = await _current_state(container)
+    times = ", ".join(f"{slot} {time}" for slot, time in slots.items())
+    await update.effective_message.reply_text(
+        "▶️ Automation resumed.\n\n"
+        f"Three articles per day at: {times} ({container.settings.timezone}).\n"
+        "Auto-publishing stays OFF — drafts wait for your review.\n\n"
+        "Pause again any time with /pause.",
+        reply_markup=keyboards.main_menu(),
+    )
+
+
+@restricted
 async def on_schedule(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
     await query.answer()

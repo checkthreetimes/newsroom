@@ -217,10 +217,11 @@ class WordPressClient:
             else:
                 blocked += (
                     "\n\nThe ?rest_route= fallback was blocked too, so the "
-                    "rule isn't path-specific — it's challenging by request "
-                    "signature (Cloudflare Bot Fight Mode does this). That "
-                    "has to be switched off at the CDN; no client-side "
-                    "workaround gets past it.\n\n"
+                    "rule matches on something other than the URL path — "
+                    "usually the request signature or the absence of a "
+                    "browser session. No client-side workaround gets past "
+                    "that; it has to be changed where the block is applied "
+                    "(named above).\n\n"
                     "Meanwhile: press 📄 Export on the draft to get a "
                     "ready-to-paste HTML file and its SEO fields."
                 )

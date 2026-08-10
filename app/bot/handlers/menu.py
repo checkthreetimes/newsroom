@@ -26,6 +26,7 @@ WELCOME = (
     "  /collect — fetch the news feeds now\n"
     "  /sources — list feeds  ·  /addfeed  ·  /removefeed\n"
     "  /stats — analytics\n"
+    "  /pause — stop all automation (and API spend)  ·  /resume\n"
     "  /cancel — cancel a pending input"
 )
 
